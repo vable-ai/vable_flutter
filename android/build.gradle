@@ -40,6 +40,24 @@ allprojects {
     }
 }
 
+// An app taking an internal Android SDK build, with vableAndroidVersion=0.0.1-dev.4 in
+// its android/gradle.properties, gets it from maven.vable.ai. The app resolves the SDK
+// from its own repositories, not this plugin's, so the repository is added to the app's
+// projects too. Apps that don't set it are left as they are.
+if (project.findProperty('vableAndroidVersion')) {
+    rootProject.allprojects {
+        repositories {
+            maven {
+                name = "VableInternal"
+                url = uri("https://maven.vable.ai")
+                content {
+                    includeGroup("ai.vable")
+                }
+            }
+        }
+    }
+}
+
 apply plugin: "com.android.library"
 apply plugin: "kotlin-android"
 
@@ -78,8 +96,10 @@ android {
         // First build the library: cd ../vable-android-link && ./gradlew :vable-android-library:assembleRelease
 //        implementation files('../vable-android-library')
 
-        // Or use published version:
-        implementation 'ai.vable:vable-android:0.0.1+13'
+        // Or use published version. An app can take another, such as an internal
+        // build from maven.vable.ai, with vableAndroidVersion=0.0.1-dev.4 in its
+        // android/gradle.properties.
+        implementation "ai.vable:vable-android:${project.findProperty('vableAndroidVersion') ?: '0.0.1+13'}"
 
         testImplementation("org.jetbrains.kotlin:kotlin-test")
         testImplementation("org.mockito:mockito-core:5.0.0")
