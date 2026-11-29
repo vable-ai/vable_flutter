@@ -1,3 +1,10 @@
+## 0.0.13
+
+Needs the iOS SDK 0.0.14 and the Android SDK 0.0.1+13.
+
+* On iOS, a second `startVoiceChat` while a call is still connecting, such as from a double tap, is turned away. Before, it started the same call a second time.
+* An app can try an internal build of the Android SDK before it reaches Maven Central. Add `vableAndroidVersion=0.0.1-dev.N` to the app's `android/gradle.properties`, and the plugin uses that build from `https://maven.vable.ai`. Remove the line to go back to the version the plugin pins. Apps that don't set it build as before.
+
 ## 0.0.12
 
 Needs the iOS SDK 0.0.13 and the Android SDK 0.0.1+13.
