@@ -10,19 +10,23 @@ const _channel = MethodChannel('vable_flutter');
 
 void main() {
   final manager = ScreenScannerManager();
+  var currentTest = Object();
   late List<VableEvent> events;
   late StreamSubscription<VableEvent> subscription;
 
   late Map<String, String> results;
 
   setUp(() {
+    currentTest = Object();
     results = {};
     // Makes the method channel, which listens for the native side's calls
     VableFlutterPlatform.instance;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(_channel, (call) async {
       if (call.method == 'sendToolResult') {
-        results[call.arguments['toolId'] as String] = call.arguments['result'] as String;
+        // Keyed by the ID the test gave, without what made it unique
+        final toolId = (call.arguments['toolId'] as String).split('#').first;
+        results[toolId] = call.arguments['result'] as String;
       }
       return true;
     });
@@ -51,12 +55,16 @@ void main() {
     manager.updateContext(context);
   }
 
+  /// A tool call ID no other test has used, as the agent's IDs never repeat:
+  /// the plugin runs each call once.
+  String unique(String toolId) => '$toolId#${currentTest.hashCode}';
+
   /// Sends a tool call the way the native SDKs do, without waiting for it.
   void send(String tool, Map<String, dynamic> parameters, String toolId) {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.handlePlatformMessage(
       'vable_flutter',
       const StandardMethodCodec().encodeMethodCall(
-        MethodCall('onIntent', {'id': tool, 'parameters': parameters, 'toolId': toolId}),
+        MethodCall('onIntent', {'id': tool, 'parameters': parameters, 'toolId': unique(toolId)}),
       ),
       (_) {},
     );
@@ -92,7 +100,7 @@ void main() {
 
       expect(tappedBeforeGate, isFalse);
       expect(taps, 1);
-      expect(seen!.id, 't1');
+      expect(seen!.id, unique('t1'));
       expect(seen!.kind, VableActionKind.click);
       expect(seen!.label, 'Search');
       expect(seen!.bounds, tester.getRect(find.byType(ElevatedButton)));
@@ -211,8 +219,8 @@ void main() {
       expect(actions, hasLength(2));
       final started = actions.first as VableActionStarted;
       final finished = actions.last as VableActionFinished;
-      expect(started.action.id, 'e1');
-      expect(finished.action.id, 'e1');
+      expect(started.action.id, unique('e1'));
+      expect(finished.action.id, unique('e1'));
       expect(finished.ok, isTrue);
       expect(finished.result, result);
       expect(Vable.agentState, isNot(VableAgentState.acting));

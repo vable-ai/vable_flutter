@@ -23,6 +23,10 @@ class MethodChannelVableFlutter extends VableFlutterPlatform {
         final url = call.arguments['url'] as String?;
         if (url != null) {
           final toolId = call.arguments['toolId'] as String?;
+          if (!_control.firstDelivery(toolId)) {
+            VableLogger.warn('[VableFlutter] The agent\'s navigate call $toolId came twice; it runs once');
+            return;
+          }
           await _withFrames(toolId, () => _navigate(url, toolId));
         } else {
           VableLogger.error('[VableFlutter] Warning: onNavigate called without url argument');
@@ -68,6 +72,10 @@ class MethodChannelVableFlutter extends VableFlutterPlatform {
             ?.cast<String, dynamic>() ?? {};
         VableLogger.debug('[VableFlutter] onIntent received: id=$intentId, parameters=$parameters');
         if (intentId != null) {
+          if (!_control.firstDelivery(toolId)) {
+            VableLogger.warn('[VableFlutter] The agent\'s $intentId call $toolId came twice; it runs once');
+            return;
+          }
           await _withFrames(toolId, () => _runIntent(intentId, parameters, toolId));
         }
       default:

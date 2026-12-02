@@ -208,6 +208,24 @@ class VableAgentControl {
   /// An id for an action the native side sent without one.
   String localId() => 'local_${++_localIds}';
 
+  /// The agent's tool calls already handed to the app, so each runs once.
+  final Set<String> _deliveredToolIds = {};
+  static const _deliveredToolIdsKept = 200;
+
+  /// Whether the agent's tool call [toolId] is new. The same call delivered a
+  /// second time, such as by a connection left over from an earlier call to the
+  /// same room, would run again: an app whose tasks replace each other then
+  /// answers the first run as stopped, and the agent tells the user their
+  /// search didn't work while it's on screen.
+  bool firstDelivery(String? toolId) {
+    if (toolId == null) return true;
+    if (!_deliveredToolIds.add(toolId)) return false;
+    if (_deliveredToolIds.length > _deliveredToolIdsKept) {
+      _deliveredToolIds.remove(_deliveredToolIds.first);
+    }
+    return true;
+  }
+
   /// Waits until [action] may run: through any pause, and the app's gate.
   /// Returns null to go ahead, or the result to give the agent instead.
   Future<String?> beforeAct(VableAction action) async {

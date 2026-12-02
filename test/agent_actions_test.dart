@@ -492,6 +492,33 @@ void main() {
       expect(results.single, containsPair('result', 'Added'));
     });
 
+    test('run a tool call that comes twice only once', () async {
+      var runs = 0;
+      await Vable.updateIntents(VableContextUpdate(intents: [
+        VableIntent(name: 'searchFlights', onIntent: (_) async {
+          runs++;
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+          return 'Showing 30 flights';
+        }),
+      ]));
+      Future<void> deliver() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .handlePlatformMessage(
+            _channel.name,
+            const StandardMethodCodec().encodeMethodCall(const MethodCall('onIntent', {
+              'id': 'searchFlights',
+              'toolId': 'call_twice_1',
+              'parameters': {'to': 'London (LHR)'},
+            })),
+            (_) {},
+          );
+
+      // As from a connection left over from an earlier call to the same room
+      await Future.wait([deliver(), deliver()]);
+
+      expect(runs, 1);
+      expect(results.single, containsPair('result', 'Showing 30 flights'));
+    });
+
     test('tell the agent when the handler fails', () async {
       await call('addToCart', (_) => throw StateError('out of stock'));
 
