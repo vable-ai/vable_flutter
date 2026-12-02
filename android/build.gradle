@@ -99,7 +99,7 @@ android {
         // Or use published version. An app can take another, such as an internal
         // build from maven.vable.ai, with vableAndroidVersion=0.0.1-dev.4 in its
         // android/gradle.properties.
-        implementation "ai.vable:vable-android:${project.findProperty('vableAndroidVersion') ?: '0.0.1+13'}"
+        implementation "ai.vable:vable-android:${project.findProperty('vableAndroidVersion') ?: '0.0.1+14'}"
 
         testImplementation("org.jetbrains.kotlin:kotlin-test")
         testImplementation("org.mockito:mockito-core:5.0.0")

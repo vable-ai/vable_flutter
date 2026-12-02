@@ -1,3 +1,11 @@
+## 0.0.14
+
+Needs the iOS SDK 0.0.15 and the Android SDK 0.0.1+14.
+
+* Each of the agent's tool calls runs once. The same call delivered twice ran twice, so an app whose tasks replace each other answered the first run as stopped, and the agent told the user a search had failed while its results were on screen.
+* Once a call has ended, the app hears nothing more about it on iOS and Android. The agent's text and state used to arrive after `VableCallEnded` now and then, putting a caption back up with no call behind it. The end now also arrives after the agent's last words.
+* With the engine on dev and prod since 2 December, each call is recorded in full, the caller on one side and the agent on the other.
+
 ## 0.0.13
 
 Needs the iOS SDK 0.0.14 and the Android SDK 0.0.1+13.
