@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
@@ -138,6 +140,12 @@ class MethodChannelVableFlutter extends VableFlutterPlatform {
       case 'clickElement':
         if (elementId == null) return 'Failed: no element was given';
         return scanner.clickForAgent(elementId, actionId: actionId);
+      case 'fillFields':
+        final fields = fieldsToFill(parameters);
+        if (fields.isEmpty) return 'Failed: no fields were given';
+        return scanner.fillFieldsForAgent(fields, actionId: actionId);
+      // Not offered any more, but a conversation carried over from an older
+      // version of the app can still have it in its history
       case 'inputText':
         final text = parameters['text']?.toString();
         if (elementId == null || text == null) return 'Failed: no field or text was given';
@@ -362,4 +370,27 @@ class MethodChannelVableFlutter extends VableFlutterPlatform {
       throw Exception('Failed to send tool result: ${e.message}');
     }
   }
+}
+
+/// The fields a `fillFields` call asks for. Models write the list in several
+/// ways: as a list, as that list in a string, as one field on its own, or with
+/// the field's id and text at the top level.
+@visibleForTesting
+List<({String id, String text})> fieldsToFill(Map<String, dynamic> parameters) {
+  Object? raw = parameters['fields'];
+  if (raw is String) {
+    try {
+      raw = jsonDecode(raw);
+    } catch (_) {
+      raw = null;
+    }
+  }
+  if (raw is Map) raw = [raw];
+  raw ??= [parameters];
+  if (raw is! List) return const [];
+  return [
+    for (final item in raw)
+      if (item is Map && item['id'] != null && (item['text'] ?? item['value']) != null)
+        (id: item['id'].toString(), text: (item['text'] ?? item['value']).toString()),
+  ];
 }

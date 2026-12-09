@@ -289,6 +289,17 @@ class VableAgentControl {
     return text;
   }
 
+  /// Reports how one part of an action went, such as one field of several
+  /// filled in a single tool call. The agent gets one result for the whole
+  /// action, from [finish].
+  void finishPart(String actionId, String result) {
+    final action = _started.remove(actionId);
+    if (action != null) {
+      emit(VableActionFinished(action, ok: isSuccess(result), result: result));
+    }
+    _updateState();
+  }
+
   static bool isSuccess(String result) =>
       !result.startsWith('Failed') &&
       !result.startsWith('Not done') &&

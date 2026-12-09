@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:vable_flutter/src/agent_control.dart';
 import 'package:vable_flutter/vable_flutter.dart';
+import 'package:vable_flutter/vable_flutter_method_channel.dart';
 
 const _channel = MethodChannel('vable_flutter');
 
@@ -231,6 +233,123 @@ void main() {
       final result = await act(tester, () => manager.inputForAgent(id, 'hello'));
 
       expect(result, 'Failed: that field is no longer on the screen');
+    });
+
+    Widget form(Map<String, TextEditingController> fields, {String? kept}) => SizedBox(
+          width: 300,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final entry in fields.entries)
+                if (entry.key == kept)
+                  VableNoOp(
+                    child: TextField(
+                      controller: entry.value,
+                      decoration: InputDecoration(labelText: entry.key),
+                    ),
+                  )
+                else
+                  TextField(
+                    controller: entry.value,
+                    decoration: InputDecoration(labelText: entry.key),
+                  ),
+            ],
+          ),
+        );
+
+    String fieldId(String label) => manager.lastInputElements.firstWhere((e) => e.label == label).id;
+
+    testWidgets('fills several fields in one action', (tester) async {
+      final fields = {
+        'Full name': TextEditingController(),
+        'Email': TextEditingController(),
+        'City': TextEditingController(),
+      };
+      await open(tester, form(fields));
+
+      final result = await act(
+        tester,
+        () => manager.fillFieldsForAgent([
+          (id: fieldId('Full name'), text: 'Ada Obi'),
+          (id: fieldId('Email'), text: 'ada@example.com'),
+          (id: fieldId('City'), text: 'Lagos'),
+        ]),
+      );
+
+      expect(result, startsWith('Filled in "Full name", "Email", "City".'));
+      expect(fields['Full name']!.text, 'Ada Obi');
+      expect(fields['Email']!.text, 'ada@example.com');
+      expect(fields['City']!.text, 'Lagos');
+    });
+
+    testWidgets('says which fields it could not fill, and fills the rest', (tester) async {
+      final fields = {
+        'Full name': TextEditingController(),
+        'Card number': TextEditingController(),
+        'City': TextEditingController(),
+      };
+      await open(tester, form(fields, kept: 'Card number'));
+
+      final result = await act(
+        tester,
+        () => manager.fillFieldsForAgent([
+          (id: fieldId('Full name'), text: 'Ada Obi'),
+          (id: fieldId('Card number'), text: '4242'),
+          (id: fieldId('City'), text: 'Lagos'),
+        ]),
+      );
+
+      expect(result, startsWith('Filled in "Full name", "City". Not filled in: "Card number": Not done'));
+      expect(fields['Full name']!.text, 'Ada Obi');
+      expect(fields['Card number']!.text, isEmpty);
+      expect(fields['City']!.text, 'Lagos');
+    });
+
+    testWidgets('fails as one field would when none could be filled', (tester) async {
+      final fields = {'Card number': TextEditingController()};
+      await open(tester, form(fields, kept: 'Card number'));
+
+      final result = await act(
+        tester,
+        () => manager.fillFieldsForAgent([
+          (id: fieldId('Card number'), text: '4242'),
+          (id: 'not-a-field', text: 'x'),
+        ]),
+      );
+
+      expect(result, startsWith('Failed: no field was filled in.'));
+      expect(VableAgentControl.isSuccess(result), isFalse);
+    });
+
+    test('reads the fields however the model wrote them', () {
+      const want = [(id: 's_1', text: 'Ada'), (id: 's_2', text: 'Lagos')];
+      expect(
+        fieldsToFill({
+          'fields': [
+            {'id': 's_1', 'text': 'Ada'},
+            {'id': 's_2', 'text': 'Lagos'},
+          ],
+        }),
+        want,
+      );
+      expect(
+        fieldsToFill({'fields': '[{"id": "s_1", "text": "Ada"}, {"id": "s_2", "text": "Lagos"}]'}),
+        want,
+      );
+      expect(fieldsToFill({'fields': {'id': 's_1', 'text': 'Ada'}}), [(id: 's_1', text: 'Ada')]);
+      expect(fieldsToFill({'id': 's_1', 'text': 'Ada'}), [(id: 's_1', text: 'Ada')]);
+      expect(fieldsToFill({'fields': 'not a list'}), isEmpty);
+      expect(fieldsToFill({'fields': [{'id': 's_1'}]}), isEmpty);
+    });
+
+    testWidgets('offers the agent one tool for all the fields', (tester) async {
+      await open(tester, form({'Full name': TextEditingController(), 'Email': TextEditingController()}));
+
+      final tools = manager.fullContext().intents;
+      final fill = tools.singleWhere((tool) => tool.name == 'fillFields');
+      expect(tools.map((tool) => tool.name), isNot(contains('inputText')));
+      expect(fill.parameters!['fields']!.type, 'array');
+      expect(fill.parameters!['fields']!.options!.map((o) => o.label), ['Full name', 'Email']);
     });
   });
 

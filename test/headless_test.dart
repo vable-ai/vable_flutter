@@ -353,6 +353,73 @@ void main() {
       expect(controller.text, 'Lisbon');
       expect(seen.toSet(), containsAll(['L', 'Li', 'Lis', 'Lisb', 'Lisbo', 'Lisbon']));
     });
+
+    Widget twoFields(TextEditingController from, TextEditingController to) => SizedBox(
+          width: 300,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(controller: from, decoration: const InputDecoration(labelText: 'From')),
+              TextField(controller: to, decoration: const InputDecoration(labelText: 'To')),
+            ],
+          ),
+        );
+
+    testWidgets('several fields go in with one call, each as its own action', (tester) async {
+      final from = TextEditingController();
+      final to = TextEditingController();
+      final gated = <String?>[];
+      Vable.setActionGate((action) async {
+        gated.add(action.label);
+        return true;
+      });
+      await open(tester, twoFields(from, to));
+      final ids = {for (final e in manager.lastInputElements) e.label: e.id};
+
+      final result = await agent(tester, 'fillFields', {
+        'fields': [
+          {'id': ids['From'], 'text': 'Lagos'},
+          {'id': ids['To'], 'text': 'London'},
+        ],
+      }, toolId: 'f1');
+
+      expect(result, startsWith('Filled in "From", "To".'));
+      expect(from.text, 'Lagos');
+      expect(to.text, 'London');
+      expect(gated, ['From', 'To']);
+      final started = events.whereType<VableActionStarted>().toList();
+      final finished = events.whereType<VableActionFinished>().toList();
+      expect(started.map((e) => e.action.id), ['${unique('f1')}:1', '${unique('f1')}:2']);
+      expect(started.every((e) => e.action.kind == VableActionKind.inputText), isTrue);
+      expect(finished, hasLength(2));
+      expect(finished.every((e) => e.ok), isTrue);
+    });
+
+    testWidgets('stopping part way leaves the rest alone and says so', (tester) async {
+      final from = TextEditingController();
+      final to = TextEditingController();
+      var asked = 0;
+      Vable.setActionGate((action) async {
+        // The user stops the agent as it reaches the second field
+        if (++asked == 2) Vable.cancelCurrentTask();
+        return true;
+      });
+      await open(tester, twoFields(from, to));
+      final ids = {for (final e in manager.lastInputElements) e.label: e.id};
+
+      final result = await agent(tester, 'fillFields', {
+        'fields': [
+          {'id': ids['From'], 'text': 'Lagos'},
+          {'id': ids['To'], 'text': 'London'},
+        ],
+      }, toolId: 'f2');
+
+      expect(from.text, 'Lagos');
+      expect(to.text, isEmpty);
+      expect(result, startsWith('Filled in "From". Not done: the user stopped this task'));
+      expect(result, contains('Left as they were: "To".'));
+      await tester.pump(const Duration(seconds: 4));
+    });
   });
 
   group('VableRequiresUser', () {

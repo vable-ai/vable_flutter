@@ -306,8 +306,97 @@ class ScreenScannerManager with WidgetsBindingObserver{
   /// tool result.
   Future<String> inputForAgent(String id, String text, {String? actionId}) async {
     final known = _input(id);
+    final before = await captureScreen();
+    final problem = await _fillField(
+      id,
+      text,
+      knownLabel: known?.label,
+      actionId: actionId ?? _control.localId(),
+      tool: 'inputText',
+    );
+    if (problem != null) return problem;
+    return 'Filled in. ${await describeChangeSince(before)}';
+  }
+
+  /// Types into several fields for the agent in one action, in the order
+  /// given, and returns what happened to each, for its tool result. A whole
+  /// form then takes the agent one step instead of one per field, each with
+  /// its own wait for the model.
+  ///
+  /// Each field is its own [VableAction], so the app's gate and events see
+  /// them one at a time, as the user does. A field that can't be filled
+  /// doesn't stop the rest; the user stopping the agent does.
+  Future<String> fillFieldsForAgent(
+    List<({String id, String text})> fields, {
+    String? actionId,
+  }) async {
+    if (fields.isEmpty) return 'Failed: no fields were given';
+    final baseId = actionId ?? _control.localId();
+    // Each field as the agent saw it, before typing into one changes the rest
+    final known = [for (final field in fields) _input(field.id)];
+    String nameOf(int i) {
+      final label = known[i]?.label.trim() ?? '';
+      return label.isEmpty ? fields[i].id : '"$label"';
+    }
+
+    final before = await captureScreen();
+    final filled = <String>[];
+    final problems = <({String name, String reason})>[];
+    String? stopped;
+    var next = 0;
+    for (; next < fields.length; next++) {
+      // One field keeps the tool call's own id, so its action reads as before
+      final partId = fields.length == 1 ? baseId : '$baseId:${next + 1}';
+      final problem = await _fillField(
+        fields[next].id,
+        fields[next].text,
+        knownLabel: known[next]?.label,
+        actionId: partId,
+        tool: 'fillFields',
+      );
+      if (partId != baseId) _control.finishPart(partId, problem ?? 'Filled in.');
+      if (problem == stoppedResult || problem == movedOnResult) {
+        stopped = problem;
+        break;
+      }
+      if (problem == null) {
+        filled.add(nameOf(next));
+      } else {
+        problems.add((name: nameOf(next), reason: problem));
+      }
+    }
+
+    final left = [for (var i = next; i < fields.length; i++) nameOf(i)];
+    if (filled.isEmpty && stopped != null) return stopped;
+    if (filled.isEmpty) {
+      // One reason for all of them reads as it would for a single field
+      final reasons = problems.map((p) => p.reason).toSet();
+      if (reasons.length == 1) return reasons.single;
+      return 'Failed: no field was filled in. ${_fieldProblems(problems)}';
+    }
+    return [
+      'Filled in ${filled.join(', ')}.',
+      if (problems.isNotEmpty) 'Not filled in: ${_fieldProblems(problems)}',
+      if (stopped != null) '$stopped Left as they were: ${left.join(', ')}.',
+      await describeChangeSince(before),
+    ].where((part) => part.isNotEmpty).join(' ');
+  }
+
+  String _fieldProblems(List<({String name, String reason})> problems) => problems
+      .map((p) => '${p.name}: ${p.reason}${p.reason.endsWith('.') ? '' : '.'}')
+      .join(' ');
+
+  /// Types [text] into the field [id] once the app lets the agent. Returns
+  /// null when it's typed, or what to tell the agent instead.
+  Future<String?> _fillField(
+    String id,
+    String text, {
+    required String? knownLabel,
+    required String actionId,
+    required String tool,
+  }) async {
     await _performScan();
-    final element = _input(id) ?? _sameElement(_lastInputElements, known?.label, (e) => e.label);
+    final element = _input(id) ?? _sameElement(_lastInputElements, knownLabel, (e) => e.label);
     if (element == null) return _missingResult(id, _fieldGoneResult);
 
     final center = await _bringOnScreen(element.id, element.isOffScreen, element.center);
@@ -315,9 +404,9 @@ class ScreenScannerManager with WidgetsBindingObserver{
 
     final waited = await _waitToAct(
       VableAction(
-        id: actionId ?? _control.localId(),
+        id: actionId,
         kind: VableActionKind.inputText,
-        tool: 'inputText',
+        tool: tool,
         args: {'id': id, 'text': text},
       ),
       element.id,
@@ -325,9 +414,8 @@ class ScreenScannerManager with WidgetsBindingObserver{
     );
     if (waited != null) return waited;
 
-    final before = await captureScreen();
     if (!await _typeInto(element.id, text)) return _notTypableResult;
-    return 'Filled in. ${await describeChangeSince(before)}';
+    return null;
   }
 
   /// Moves a slider for the agent, by [steps] or until it reaches [target], and
@@ -758,7 +846,7 @@ class ScreenScannerManager with WidgetsBindingObserver{
   }
 
   /// Sends clickable and input elements to the native side as a [VableContextUpdate]
-  /// containing a `clickElement` intent and (when inputs are present) an `inputText` intent.
+  /// containing a `clickElement` intent and (when inputs are present) a `fillFields` intent.
   Future<void> _sendIntentContextToNative(
     List<ClickableElement> clickables,
     List<InputElement> inputs,
@@ -806,28 +894,25 @@ class ScreenScannerManager with WidgetsBindingObserver{
             ),
           },
         ),
+        // The web widget's tool, by the same name. One field per call made a
+        // form take a step, and a wait for the model, for every field.
         if (inputs.isNotEmpty)
           VableIntent(
-            name: 'inputText',
+            name: 'fillFields',
             description:
-                'Type text into a visible input field on the current screen. '
-                'Provide the field\'s "id" and the "text" to enter.',
+                'Type into visible input fields on the current screen. Include '
+                'every field you can fill in one call, so a whole form takes one step.',
             parameters: {
-              'id': IntentParameter(
+              'fields': IntentParameter(
                 description:
-                    'The scan ID of the input field to type into. Each option '
-                    'lists the label or placeholder of the field alongside its id value.',
-                type: 'string',
+                    'The fields to fill, as a list of { "id": the field\'s scan ID, '
+                    '"text": the text to type }. Each option lists the label or '
+                    'placeholder of a field alongside its id value.',
+                type: 'array',
                 required: true,
                 options: inputs
                     .map((e) => ToolParameterOption(label: e.label, value: e.id))
                     .toList(),
-              ),
-              'text': IntentParameter(
-                description: 'The text to type into the input field.',
-                type: 'string',
-                required: true,
-                options: [],
               ),
             },
           ),

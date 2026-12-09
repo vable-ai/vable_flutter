@@ -137,7 +137,7 @@ class ClickableElement {
 ///
 /// Use [Vable.inputElements] to access the latest list after a scan.
 class InputElement {
-  /// The element ID from the scan — use this with the `inputText` tool.
+  /// The element ID from the scan — use this with the `fillFields` tool.
   final String id;
 
   /// Render object type (e.g. 'input_field').
