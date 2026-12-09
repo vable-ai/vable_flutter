@@ -1,3 +1,10 @@
+## 0.0.15
+
+Needs the iOS SDK 0.0.15 and the Android SDK 0.0.1+14, as 0.0.14 does.
+
+* The agent can fill several fields in one step. It's now offered `fillFields`, the web widget's tool, in place of `inputText`, which took one field per step and a wait for the model each time. Each field is still its own `VableAction` of kind `inputText` for the action gate and events; in a call with several fields their ids are the tool call's id with `:1`, `:2` and so on, and `action.tool` is `fillFields`. A field that can't be filled doesn't stop the rest, and the result names both. The user stopping the agent leaves the remaining fields alone.
+* With the engine on dev and prod since 9 December, a reply with no words in it, such as "...", is asked for again instead of leaving the caller in silence.
+
 ## 0.0.14
 
 Needs the iOS SDK 0.0.15 and the Android SDK 0.0.1+14.
